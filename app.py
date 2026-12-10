@@ -1,14 +1,14 @@
 """Local interface for the job hunt: jobs, statuses, notes, follow-ups, documents, study progress, rebuild.
 Usage: python app.py   (or double-click start.bat) -> opens http://127.0.0.1:8765
 Runs only on this PC; nothing is sent anywhere."""
-import csv, datetime, email.utils, html, json, os, pathlib, re, subprocess, sys, time, unicodedata, urllib.request, webbrowser
+import concours, lf, csv, threading, datetime, email.utils, html, json, os, pathlib, re, subprocess, sys, time, unicodedata, urllib.request, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 ROOT = pathlib.Path(__file__).parent.resolve()
 PORT = 8765
-EDITABLE = ("study", "tailored", "prep", "resume")
+EDITABLE = ("study", "tailored", "prep", "resume", "exam")
 CSV = ROOT / "jobs.csv"
 
 def run(script, *args):
@@ -112,6 +112,59 @@ def safe(rel):
     if ROOT not in p.parents: raise PermissionError(rel)
     return p
 
+def prep(d):
+    slug = re.sub(r"[^a-z0-9]+", "-", norm(d["title"])).strip("-")[:60]
+    p = ROOT / "exam" / f"prep-{slug}.md"
+    if not p.exists():
+        p.write_text(f"""# Préparation : {d['title']}
+
+Avis : {d['link']}
+Créé le {datetime.date.today().isoformat()}. À personnaliser : colle dans Claude Code la demande copiée par le bouton « Help me prepare ».
+
+## 1. Vérifier l'avis (cette semaine)
+
+- [ ] Lire l'avis complet et noter ici : grade, nombre de postes, diplôme exigé, limite d'âge, date limite, date du concours
+- [ ] Confirmer que je remplis les conditions (diplôme, âge, nationalité, pièces)
+- [ ] Noter les épreuves, coefficients et durées (écrit, oral, entretien)
+- [ ] Rassembler les pièces : CIN, diplômes, relevés, photo, CV à jour
+
+## 2. Candidature
+
+- [ ] Créer ou mettre à jour mon compte sur le site de recrutement indiqué dans l'avis
+- [ ] Déposer le dossier avant la date limite (viser 3 jours avant)
+- [ ] Garder la preuve de dépôt (capture ou PDF)
+
+## 3. Plan de révision
+
+Calcule le nombre de semaines entre aujourd'hui et la date de l'écrit, puis répartis les blocs ci-dessous. Pour les matières communes, reprends `exam/plan.md`, `exam/annales.md`, `exam/tendances.md` et `exam/resumes.md`.
+
+- [ ] Matières de l'écrit (une ligne par épreuve) :
+- [ ] Fiches d'une page par thème, relues chaque lundi
+- [ ] 1 annale chronométrée par semaine (sujets des sessions passées de cet organisme)
+- [ ] Actualité : 20 minutes par semaine (onglet News)
+
+## 4. Oral / entretien
+
+- [ ] Préparer « parlez-moi de vous » et la motivation pour cet organisme
+- [ ] Étudier l'organisme : missions, chiffres clés, actualité récente
+- [ ] Simuler un entretien avec Claude ou un proche
+
+## 5. Jour J
+
+- [ ] Convocation imprimée, CIN, trajet et horaire vérifiés la veille
+""", encoding="utf-8")
+    return p.relative_to(ROOT).as_posix()
+
+def watch():
+    while True:
+        try: concours.check()
+        except Exception: pass
+        try:
+            res = lf.run()
+            if res.get("new") and res["status"] == "final": concours.toast("Loi de finances 2027 adopted", "The reading outline is ready in the Exam tab")
+        except Exception: pass
+        time.sleep(4 * 3600)
+
 class H(BaseHTTPRequestHandler):
     def send(self, body, ctype="application/json", code=200):
         b = body if isinstance(body, bytes) else (json.dumps(body) if ctype == "application/json" else body).encode()
@@ -125,6 +178,14 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/jobs": return self.send(jobs())
         if u.path == "/api/docs": return self.send(docs())
         if u.path == "/api/news": return self.send(news("force" in q))
+        if u.path == "/api/lf":
+            try: res = lf.run("force" in q) if "run" in q else {}
+            except Exception as e: res = {"error": str(e)}
+            return self.send({**lf.state(), **res, "file": lf.OUT.exists()})
+        if u.path == "/api/concours":
+            if "force" in q: concours.check()
+            if "seen" in q: concours.mark_seen()
+            return self.send(concours.load())
         if u.path == "/file":
             p = safe(q["p"][0])
             if not p.exists(): return self.send("not found", "text/plain", 404)
@@ -134,6 +195,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or "{}")
         if self.path == "/api/set": return self.send({"out": set_field(d["url"], d["field"], d["value"])})
+        if self.path == "/api/prep": return self.send({"p": prep(d)})
         if self.path == "/api/add": return self.send({"out": add(d)})
         if self.path == "/api/savenews": return self.send({"out": save_news(d)})
         if self.path == "/api/track": return self.send({"out": run("track.py")})
@@ -203,7 +265,7 @@ pre#log{white-space:pre-wrap;background:var(--card);border:1px solid var(--line)
 .say{border-left:4px solid var(--gold);margin:0 0 10px;padding:10px 14px}.say .b{padding:2px 9px;font-size:12px}a.more{color:var(--blue)}
 @media (max-width:760px){.sgrid,.blks{grid-template-columns:1fr}.job{grid-template-columns:1fr}.side{align-items:flex-start}.docs{grid-template-columns:1fr}.score{text-align:left}.stats{grid-template-columns:repeat(2,1fr)}#add form{grid-template-columns:1fr}}
 </style>
-<header><h1 class=logo>Job Hunt</h1><nav><button data-v=jobs class=on>Jobs</button><button data-v=study>Study</button><button data-v=news>News</button><button data-v=docs>Documents</button></nav><span class=sp></span>
+<header><h1 class=logo>Job Hunt</h1><nav><button data-v=jobs class=on>Jobs</button><button data-v=study>Study</button><button data-v=news>News</button><button data-v=exam>Exam<span id=eb></span></button><button data-v=docs>Documents</button></nav><span class=sp></span>
 <button class="b g" onclick="act('track')">Refresh match</button><button class=b onclick="act('build')">Rebuild all PDFs</button></header>
 <main>
 <section id=jobs><div id=top></div>
@@ -273,6 +335,7 @@ async function openDoc(p){if(p!=cur)mode="read";cur=p;SRC=await (await fetch("/f
   ${mode=="edit"?`<button class=b id=sv>Save</button>`:""}${p.startsWith("study/cases/")?`<button class="b g" id=ck>Ask Claude to check</button>`:""}${stem?`<button class="b g" id=rb>Save + rebuild PDF</button><a class="b g" target=_blank href="/file?p=pdf/${stem}.pdf">Open PDF</a>`:""}</div>
   ${mode=="read"?`<div class=md>${caseMd(SRC,p)}</div>`:`<textarea id=tx spellcheck=false></textarea>`}`;
  if(mode=="edit")$("#tx").value=SRC;
+ if(p=="exam/plan.md"){$("#ed").insertAdjacentHTML("afterbegin","<div id=lfc class=card style=margin-bottom:12px></div><div id=cc class=card style=margin-bottom:12px></div>");concoursBox(0);lfBox(false)}
  if(GO)[...document.querySelectorAll(".md h2")].find(h=>h.textContent.startsWith("Semaine "+GO+" "))?.scrollIntoView();GO=null}
 const save=()=>{if(mode=="edit")SRC=$("#tx").value;return post("/api/save",{p:cur,text:SRC})};
 $("#docs").onclick=async e=>{const t=e.target;
@@ -406,15 +469,29 @@ $("#study").onchange=async e=>{const t=e.target;if(t.id=="qs"){QS=t.value;QZ=nul
  if(t.dataset.vw){PR.watched[t.dataset.vw]=t.checked;if(!t.checked)delete PR.watched[t.dataset.vw];VO=t.dataset.l;await markDay(0,t.checked?"v":undefined);return studyPanel()}
  if(t.id=="nw"){NW=+t.value;return studyPanel()}if(t.id=="ntx"){await post("/api/save",{p:noteP(NW??curW().n),text:t.value});markDay(0,"n");$("#nst").textContent="Saved ✓";return}
  if(t.dataset.b==null)return;let k=-1;await post("/api/save",{p:"study/plan.md",text:P.src.replace(BX,(a,p,v)=>++k==t.dataset.b?p+(v=="x"?"[ ]":"[x]"):a)});await markDay(0,"s");toast("Session done ✓ Next one is up");studyView()};
+const CF={strong:"Likely fit",check:"Check the notice"};
+async function concoursBox(mark){const D=await (await fetch("/api/concours"+(mark=="force"?"?force=1":mark?"?seen=1":""))).json(),n=D.items.filter(i=>!i.seen&&i.fit=="strong").length;
+ $("#eb").textContent=n&&!mark?" ("+n+")":"";const e=$("#cc");if(!e)return;
+ e.innerHTML=`<div class=bar><b>Concours alerts</b><span class=m>checked ${esc(D.at.replace("T"," "))||"never"} · every 4 h while the app is open</span><span class=sp></span><button class="b g" id=cf>Check now</button></div>
+ <p class=m>Public-sector notices from dreamjob.ma matched on your criteria (exam/criteria.json). The notice itself gives the real diploma, age limit and deadline, so open it to confirm, then apply on the ministry's e-recrutement site.</p>
+ ${D.items.slice(0,15).map(i=>`<div class=art><span class=tag>${CF[i.fit]}</span>${i.seen?"":" <b style='color:var(--ok)'>new</b>"} <span class=m>${esc(i.date)}</span><a class=t href="${esc(i.link)}" target=_blank>${esc(i.title)}</a><span class=m>${esc(i.why)}</span> <button class="b g" data-prep="${esc(i.link)}" style="padding:2px 9px;font-size:12px;margin-left:6px">Help me prepare</button></div>`).join("")||"<p class=m>Nothing yet.</p>"}`;
+ e.onclick=async ev=>{const l=ev.target.dataset.prep;if(!l)return;const i=D.items.find(x=>x.link==l),o=await post("/api/prep",i);navigator.clipboard.writeText(`Lis l'avis de ce concours (${i.link}) : ${i.title}. Vérifie si je remplis les conditions (voir mon profil et mon CV), puis personnalise mon plan ${o.p} : date limite, épreuves, programme, calendrier de révision semaine par semaine jusqu'à l'écrit. Ne change que ce qui est écrit dans l'avis.`);toast("Plan created. Prompt copied: paste it in Claude Code to tailor it");location.hash="#doc="+encodeURIComponent(o.p)};
+ $("#cf").onclick=async()=>{toast("Checking…");await concoursBox("force");toast("Done")};if(!mark)setTimeout(()=>concoursBox("seen"),3000)}
+async function lfBox(run){const e=$("#lfc");if(!e)return;e.innerHTML="<p class=m>Checking finances.gov.ma…</p>";const D=await (await fetch("/api/lf"+(run?"?run=1":""))).json();
+ const st=D.error?"Error: "+esc(D.error):D.status=="not published yet"?"Not published yet":D.final||D.status=="final"?"Adopted text found":D.url?"Draft (projet) found":"Not checked yet";
+ e.innerHTML=`<div class=bar><b>Loi de finances 2027</b><span class=m>${st}${D.articles?" · "+D.articles+" articles":""}</span><span class=sp></span><button class="b g" id=lfr>Check / read now</button>${D.file?`<a class="b g" href="#doc=exam%2Flf2027.md">Open the reading</a><button class=b id=lfa>Ask Claude to write the readings</button>`:""}</div>
+ <p class=m>The app checks the ministry's publications page every 4 h. When the adopted law appears you get a notification, and the tool splits it into parts, titles and articles (exam/lf2027.md). Needs pdftotext installed to read the PDF.</p>`;
+ $("#lfr").onclick=()=>lfBox(true);const a=$("#lfa");if(a)a.onclick=()=>copy("Lis exam/lf2027.md et le PDF dans exam/lf/. Pour chaque titre et chaque article, remplace « _à écrire_ » par une lecture de 3 à 6 lignes en français : ce qui change, qui est concerné, la date d'application, les chiffres clés, et pourquoi c'est important pour le concours de l'administrateur des finances. Commence par un résumé des 10 mesures majeures en haut du fichier. Ne dis que ce qui est dans le texte.")}
 function show(v,s=v){document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x.dataset.v==v));["jobs","news","docs","study"].forEach(x=>$("#"+x).hidden=x!=s)}
 const go=h=>location.hash==h?route():location.hash=h;
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{const v=b.dataset.v;if(v=="jobs"){history.replaceState(null,"","/");show("jobs");load()}
- else if(v=="news"||v=="study")go("#"+v);else{show("docs");docsView()}});
-function route(){if(location.hash=="#news"){show("news");return newsView()}if(location.hash=="#study"){show("study");return studyView()}const m=location.hash.match(/^#doc=(.+)/);if(m){cur=decodeURIComponent(m[1]);show(cur.startsWith("study/")?"study":"docs","docs");docsView()}}
-window.onhashchange=route;load();route();
+ else if(v=="exam")go("#doc=exam%2Fplan.md");else if(v=="news"||v=="study")go("#"+v);else{show("docs");docsView()}});
+function route(){if(location.hash=="#news"){show("news");return newsView()}if(location.hash=="#study"){show("study");return studyView()}const m=location.hash.match(/^#doc=(.+)/);if(m){cur=decodeURIComponent(m[1]);show(cur.startsWith("study/")?"study":cur.startsWith("exam/")?"exam":"docs","docs");docsView()}}
+window.onhashchange=route;load();route();concoursBox(0);
 </script></html>"""
 
 if __name__ == "__main__":
+    threading.Thread(target=watch, daemon=True).start()
     srv = HTTPServer(("127.0.0.1", PORT), H)
     print(f"Job Hunt running at http://127.0.0.1:{PORT}  (Ctrl+C to stop)")
     webbrowser.open(f"http://127.0.0.1:{PORT}")

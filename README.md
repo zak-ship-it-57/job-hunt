@@ -25,3 +25,10 @@ prep/  study/     interview prep sheets and study material
 ```
 
 The job search itself (finding offers, ranking them, writing tailored resumes) is done with Claude Code and a `job-hunt` skill; this repo is the viewer and PDF builder around those files.
+
+## Exam tab (public-sector concours)
+
+- `concours.py` checks the dreamjob.ma public-employment feed every 4 hours while the app is open, scores notices against `exam/criteria.json` (created on first run) and shows a Windows notification for likely fits. `python concours.py` runs one check.
+- Each alert has a "Help me prepare" button that creates a preparation checklist in `exam/` and copies a request to paste into Claude Code.
+- `lf.py` looks for the Loi de finances 2027 on finances.gov.ma (draft, then the adopted text), splits it into parts, titles and articles and writes `exam/lf2027.md` with a place for a reading under each one. It needs `pdftotext` (poppler) on the PATH.
+- Your own plans and readings live in `exam/` and are git-ignored.
