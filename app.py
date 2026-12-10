@@ -175,6 +175,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path); q = parse_qs(u.query)
         if u.path == "/": return self.send(PAGE, "text/html")
+        if u.path == "/icon.png": return self.send((ROOT / "icon.png").read_bytes(), "image/png")
         if u.path == "/api/jobs": return self.send(jobs())
         if u.path == "/api/docs": return self.send(docs())
         if u.path == "/api/news": return self.send(news("force" in q))
@@ -214,7 +215,7 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
 PAGE = r"""<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Job Hunt</title>
+<title>Job Hunt</title><link rel=icon href=/icon.png>
 <style>
 :root{--bg:#f6f5f1;--card:#fff;--ink:#1f2a37;--mute:#6b7280;--line:#e5e2da;--gold:#b08a1e;--ok:#2f7d4f;--warn:#b4531a;--blue:#2d5f9a}
 @media (prefers-color-scheme:dark){:root{--bg:#14181e;--card:#1d232b;--ink:#e8ecf1;--mute:#9aa3ad;--line:#2c343e;--gold:#d9b44a;--ok:#5cc08a;--warn:#e8925a;--blue:#7fb0e8}}
@@ -494,5 +495,5 @@ if __name__ == "__main__":
     threading.Thread(target=watch, daemon=True).start()
     srv = HTTPServer(("127.0.0.1", PORT), H)
     print(f"Job Hunt running at http://127.0.0.1:{PORT}  (Ctrl+C to stop)")
-    webbrowser.open(f"http://127.0.0.1:{PORT}")
+    if "--no-browser" not in sys.argv: webbrowser.open(f"http://127.0.0.1:{PORT}")
     srv.serve_forever()

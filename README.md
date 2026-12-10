@@ -32,3 +32,7 @@ The job search itself (finding offers, ranking them, writing tailored resumes) i
 - Each alert has a "Help me prepare" button that creates a preparation checklist in `exam/` and copies a request to paste into Claude Code.
 - `lf.py` looks for the Loi de finances 2027 on finances.gov.ma (draft, then the adopted text), splits it into parts, titles and articles and writes `exam/lf2027.md` with a place for a reading under each one. It needs `pdftotext` (poppler) on the PATH.
 - Your own plans and readings live in `exam/` and are git-ignored.
+
+## Tray icon
+
+`start.bat` starts Job Hunt with an icon in the Windows notification area: left-click opens the app, right-click offers Open, Open Exam tab, Start with Windows and Quit. `icon.ico` is drawn by `make_icon.py` (standard library only).
