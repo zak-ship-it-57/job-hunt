@@ -36,3 +36,7 @@ The job search itself (finding offers, ranking them, writing tailored resumes) i
 ## Tray icon
 
 `start.bat` starts Job Hunt with an icon in the Windows notification area: left-click opens the app, right-click offers Open, Open Exam tab, Start with Windows and Quit. `icon.ico` is drawn by `make_icon.py` (standard library only).
+
+## Mock exam
+
+The Exam tab has timed practice: QCM sessions (marked out of 20, pass mark 12, weak topics tracked) and timed dissertations that are saved and can be sent to Claude Code for correction. Questions live in `exam/qcm.json` (your own file, git-ignored) as a list of `{"t": topic, "q": question, "c": [choices], "a": index of the right choice, "e": explanation}`.

@@ -204,7 +204,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/save":
             p = safe(d["p"])
             rel = p.relative_to(ROOT).parts
-            if not ((p.suffix == ".md" and (rel[0] in EDITABLE or rel == ("profile.md",))) or rel == ("study", "progress.json")): raise PermissionError(d["p"])
+            if not ((p.suffix == ".md" and (rel[0] in EDITABLE or rel == ("profile.md",))) or rel in (("study", "progress.json"), ("exam", "mock.json"))): raise PermissionError(d["p"])
             p.parent.mkdir(exist_ok=True); p.write_text(d["text"], encoding="utf-8"); return self.send({"out": f"Saved {d['p']}"})
         self.send("not found", "text/plain", 404)
 
@@ -336,7 +336,7 @@ async function openDoc(p){if(p!=cur)mode="read";cur=p;SRC=await (await fetch("/f
   ${mode=="edit"?`<button class=b id=sv>Save</button>`:""}${p.startsWith("study/cases/")?`<button class="b g" id=ck>Ask Claude to check</button>`:""}${stem?`<button class="b g" id=rb>Save + rebuild PDF</button><a class="b g" target=_blank href="/file?p=pdf/${stem}.pdf">Open PDF</a>`:""}</div>
   ${mode=="read"?`<div class=md>${caseMd(SRC,p)}</div>`:`<textarea id=tx spellcheck=false></textarea>`}`;
  if(mode=="edit")$("#tx").value=SRC;
- if(p=="exam/plan.md"){$("#ed").insertAdjacentHTML("afterbegin","<div id=lfc class=card style=margin-bottom:12px></div><div id=cc class=card style=margin-bottom:12px></div>");concoursBox(0);lfBox(false)}
+ if(p=="exam/plan.md"){$("#ed").insertAdjacentHTML("afterbegin","<div id=lfc class=card style=margin-bottom:12px></div><div id=mk class=card style=margin-bottom:12px></div><div id=cc class=card style=margin-bottom:12px></div>");concoursBox(0);lfBox(false);mockBox()}
  if(GO)[...document.querySelectorAll(".md h2")].find(h=>h.textContent.startsWith("Semaine "+GO+" "))?.scrollIntoView();GO=null}
 const save=()=>{if(mode=="edit")SRC=$("#tx").value;return post("/api/save",{p:cur,text:SRC})};
 $("#docs").onclick=async e=>{const t=e.target;
@@ -483,6 +483,40 @@ async function lfBox(run){const e=$("#lfc");if(!e)return;e.innerHTML="<p class=m
  e.innerHTML=`<div class=bar><b>Loi de finances 2027</b><span class=m>${st}${D.articles?" · "+D.articles+" articles":""}</span><span class=sp></span><button class="b g" id=lfr>Check / read now</button>${D.file?`<a class="b g" href="#doc=exam%2Flf2027.md">Open the reading</a><button class=b id=lfa>Ask Claude to write the readings</button>`:""}</div>
  <p class=m>The app checks the ministry's publications page every 4 h. When the adopted law appears you get a notification, and the tool splits it into parts, titles and articles (exam/lf2027.md). Needs pdftotext installed to read the PDF.</p>`;
  $("#lfr").onclick=()=>lfBox(true);const a=$("#lfa");if(a)a.onclick=()=>copy("Lis exam/lf2027.md et le PDF dans exam/lf/. Pour chaque titre et chaque article, remplace « _à écrire_ » par une lecture de 3 à 6 lignes en français : ce qui change, qui est concerné, la date d'application, les chiffres clés, et pourquoi c'est important pour le concours de l'administrateur des finances. Commence par un résumé des 10 mesures majeures en haut du fichier. Ne dis que ce qui est dans le texte.")}
+const DS=["Le marché du travail et la feuille de route de l'emploi : quelles réponses de politique publique ?","Le projet de réforme de la LOLF 130-13, la réforme fiscale et la rationalisation des dépenses","Les initiatives pour faciliter l'accès des ménages et des entreprises au financement","Les réformes du climat des affaires et les obstacles qui subsistent","Comment maintenir l'équilibre des finances publiques face aux besoins sociaux et économiques croissants ?","Les objectifs et enjeux des dispositions économiques et sociales de la loi de finances 2027","La protection sociale au Maroc : bilan, financement et soutenabilité","La transition digitale de l'administration, la qualité des données et la cybersécurité","La réforme de l'impôt sur le revenu 2027-2031 : objectifs, effets et limites","Le stress hydrique : quelles conséquences économiques et quelles politiques ?","L'investissement privé et la Charte de l'investissement : quel bilan et quelles perspectives ?","Le Mondial 2030 : retombées économiques et coûts pour les finances publiques"];
+let MK=null,MI=null;
+const fmtT=ms=>{const s=Math.max(0,Math.round(ms/1000));return String(s/60|0).padStart(2,"0")+":"+String(s%60).padStart(2,"0")};
+const mkSave=H=>post("/api/save",{p:"exam/mock.json",text:JSON.stringify(H)});
+async function mockBox(){const e=$("#mk");if(!e)return;clearInterval(MI);
+ const g=u=>fetch(u).then(r=>r.ok?r.json():[]).catch(()=>[]);const[B,H]=await Promise.all([g("/file?p=exam%2Fqcm.json"),g("/file?p=exam%2Fmock.json")]);MK={B,H};
+ const q=H.filter(x=>x.kind=="qcm"),tp={};q.forEach(x=>Object.entries(x.topics).forEach(([t,[o,n]])=>{(tp[t]??=[0,0]);tp[t][0]+=o;tp[t][1]+=n}));
+ const weak=Object.entries(tp).map(([t,[o,n]])=>[t,Math.round(100*o/n)]).sort((a,b)=>a[1]-b[1]).slice(0,3).map(([t,p])=>t+" "+p+"%").join(", ")||"–";
+ e.innerHTML=`<div class=bar><b>Mock exam</b><span class=m>${B.length} QCM questions · ${q.length} QCM taken · ${H.filter(x=>x.kind=="diss").length} dissertations</span></div>
+ <p class=m>Same conditions as the written test: no notes, a timer, one attempt. QCM is marked out of 20 (no penalty for wrong answers, pass mark 12). Last QCM scores: ${q.slice(-5).map(x=>x.score.toFixed(1)).join(" · ")||"none yet"}. Weakest topics: ${esc(weak)}.</p>
+ <div class=bar><button class=b data-mk=q30>QCM · 30 questions · 60 min</button><button class="b g" data-mk=q15>QCM · 15 questions · 30 min</button><button class=b data-mk=d180>Dissertation · 3 h</button><button class="b g" data-mk=d90>Dissertation · 90 min</button></div>`;
+ e.onclick=ev=>{const k=ev.target.dataset.mk;if(!k)return;if(k[0]=="q")mockQcm(+k.slice(1),+k.slice(1)*2);else mockDiss(+k.slice(1))}}
+function mockClock(end,done){clearInterval(MI);MI=setInterval(()=>{const t=$("#mkt");if(!t){clearInterval(MI);return}t.textContent=fmtT(end-Date.now());if(Date.now()>=end){clearInterval(MI);done()}},500)}
+function mockQcm(n,min){if(MK.B.length<n)n=MK.B.length;const Q=shuf(MK.B).slice(0,n).map(x=>({...x,o:shuf(x.c.map((t,i)=>[t,i==x.a]))}));
+ $("#mk").innerHTML=`<div class=bar><b>QCM · ${n} questions</b><span class=sp></span><b id=mkt style="font:600 22px Consolas,monospace"></b><button class=b id=mkd>Submit</button></div>`+
+ Q.map((x,i)=>`<div class=art><b>${i+1}. ${esc(x.q)}</b>${x.o.map((o,j)=>`<label style="display:block;margin:4px 0"><input type=radio name=q${i} value=${j}> ${esc(o[0])}</label>`).join("")}</div>`).join("");
+ const fin=async()=>{clearInterval(MI);let ok=0;const tp={},bad=[];Q.forEach((x,i)=>{const c=document.querySelector(`input[name=q${i}]:checked`),good=c&&x.o[+c.value][1];(tp[x.t]??=[0,0]);tp[x.t][1]++;if(good){ok++;tp[x.t][0]++}else bad.push([x,c?x.o[+c.value][0]:"(no answer)"])});
+  const score=20*ok/n,H=MK.H.concat([{d:new Date().toISOString().slice(0,16),kind:"qcm",n,min,score,topics:tp}]);await mkSave(H);
+  $("#mk").innerHTML=`<div class=bar><b>Result: ${ok}/${n} = ${score.toFixed(1)}/20</b><span class=${score>=12?"study":"gap"}>${score>=12?"above the 12/20 pass mark":"below the 12/20 pass mark"}</span><span class=sp></span><button class=b id=mkb>Back</button></div>
+  <p class=m>${Object.entries(tp).map(([t,[o,m]])=>esc(t)+" "+o+"/"+m).join(" · ")}</p>
+  ${bad.map(([x,a])=>`<div class=art><b>${esc(x.q)}</b><div class=gap>Your answer: ${esc(a)}</div><div class=study>Correct: ${esc(x.c[x.a])}</div><div class=m>${esc(x.e)}</div></div>`).join("")||"<p>Perfect score.</p>"}`;
+  $("#mkb").onclick=mockBox};
+ $("#mkd").onclick=fin;mockClock(Date.now()+min*60000,fin)}
+function mockDiss(min){const S=shuf(DS).slice(0,2);
+ $("#mk").innerHTML=`<div class=bar><b>Dissertation · ${min} min</b><span class=sp></span><b id=mkt style="font:600 22px Consolas,monospace"></b><button class=b id=mkd>Finish</button></div>
+ <p class=m>Choose one subject, as in the real test. Plan on paper first (10 min), then write: introduction with problem statement, 2 or 3 parts, conclusion, with recent Moroccan figures.</p>
+ ${S.map((x,i)=>`<label style="display:block;margin:6px 0"><input type=radio name=ds value=${i} ${i?"":"checked"}> <b>${esc(x)}</b></label>`).join("")}
+ <textarea id=mkx style="width:100%;height:50vh;margin-top:8px" placeholder="Write your dissertation here…" spellcheck=false></textarea>`;
+ const fin=async()=>{clearInterval(MI);const sub=S[+document.querySelector("input[name=ds]:checked").value],txt=$("#mkx").value,w=txt.trim().split(/\s+/).filter(Boolean).length,
+  st=new Date().toISOString().slice(0,16).replace(/[-:T]/g,""),p="exam/dissertations/"+st+".md";
+  await post("/api/save",{p,text:`# Dissertation ${st}\n\n**Sujet :** ${sub}\n\n**Durée :** ${min} min · **${w} mots**\n\n${txt}\n`});await mkSave(MK.H.concat([{d:new Date().toISOString().slice(0,16),kind:"diss",min,words:w,file:p}]));
+  copy(`Corrige ma dissertation ${p} comme un correcteur du concours d'administrateur des finances : problématique, plan, qualité de l'argumentation, chiffres marocains, expression. Donne une note sur 20, mes trois points forts, mes trois points faibles et un plan amélioré en 10 lignes. Ne réécris pas tout à ma place.`,"Saved and request copied: paste it in Claude Code");
+  $("#mk").innerHTML=`<div class=bar><b>Saved: ${w} words</b><span class=sp></span><button class=b id=mkb>Back</button></div><p class=m>File: ${esc(p)}. The correction request is on your clipboard: paste it in Claude Code to get a mark and feedback.</p>`;$("#mkb").onclick=mockBox};
+ $("#mkd").onclick=fin;mockClock(Date.now()+min*60000,fin)}
 function show(v,s=v){document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x.dataset.v==v));["jobs","news","docs","study"].forEach(x=>$("#"+x).hidden=x!=s)}
 const go=h=>location.hash==h?route():location.hash=h;
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{const v=b.dataset.v;if(v=="jobs"){history.replaceState(null,"","/");show("jobs");load()}
