@@ -1,4 +1,4 @@
-# Job Hunt in the notification area (system tray): left-click opens the app, right-click for the menu.
+﻿# Job Hunt in the notification area (system tray): left-click opens the app, right-click for the menu.
 # Starts the local server if it is not already running. Launch with start.bat.
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $root = $PSScriptRoot
@@ -22,7 +22,7 @@ function Set-Startup($on) {
     if ($on) {
         $s = (New-Object -ComObject WScript.Shell).CreateShortcut($startup)
         $s.TargetPath = (Get-Command powershell.exe).Source
-        $s.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$root\tray.ps1`""
+        $s.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$root\tray.ps1`" -Quiet"
         $s.WorkingDirectory = $root; $s.IconLocation = "$root\icon.ico"; $s.Save()
     } elseif (Test-Path $startup) { Remove-Item $startup }
 }
