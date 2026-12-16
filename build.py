@@ -3,7 +3,7 @@ PDFs in pdf/ats/ for job-site uploads (screening software reads them reliably).
 Usage: python build.py            (all resumes)
        python build.py cih        (only files whose name contains 'cih')
 Edit the .md, re-run. Put a photo at resume/photo.jpg to include it."""
-import base64, html, pathlib, re, subprocess, sys
+import base64, html, pathlib, re, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).parent
 EDGE = next(p for p in [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -104,8 +104,13 @@ def letter(md):
 
 def pdf(html_text, h, target):
     h.write_text(html_text, encoding="utf-8")
+    target.unlink(missing_ok=True)
     subprocess.run([EDGE, "--headless", "--disable-gpu", "--no-pdf-header-footer",
                     f"--print-to-pdf={target}", h.as_uri()], check=True, capture_output=True)
+    for _ in range(150):   # Edge can return before the file is on disk
+        if target.exists(): return
+        time.sleep(0.2)
+    sys.exit(f"Edge did not write {target}")
 
 out = ROOT / "pdf"; (out / "ats").mkdir(parents=True, exist_ok=True)
 tmp = ROOT / "pdf" / "_html"; tmp.mkdir(exist_ok=True)

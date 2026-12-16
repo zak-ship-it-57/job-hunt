@@ -10,13 +10,17 @@ A small local app for running a job search: a ranked list of offers, statuses an
 
 If Windows warns about `start.bat` because it was downloaded, read the file first, then choose **More info > Run anyway**.
 
-## Find jobs and write resumes (needs Claude Code)
+## Use it
 
-The app shows and tracks your jobs; [Claude Code](https://claude.com/claude-code) (a paid Claude plan or API key) finds them. Open Claude Code in the app's folder and type `/job-hunt`. The skill comes with this repo: it asks for your resume, asks what you want, searches, ranks the offers and writes a resume for each one you pick.
+- **Find jobs**: type a job title and a city. It searches two Moroccan job boards (Dreamjob and iJob), adds results to your list in one click, and links the same search on LinkedIn, Indeed and Google.
+- **My resume**: fill in the template, press **Save + make PDF**, and you get a designed PDF and a plain one for job sites.
+- **Jobs**: set each offer's status; follow-up dates are filled in for you.
 
-Without Claude Code you can still add offers by hand in the app.
+### Optional: Claude Code
 
-The concours alerts, news and exam tools are made for **Morocco**, and the default alert keywords are for **finance**. Change them in `exam/criteria.json` to suit your field.
+If you have [Claude Code](https://claude.com/claude-code) (a paid plan or API key), open it in the app's folder and type `/job-hunt`. It searches the web, ranks offers against your profile and writes a separate resume for each one you pick.
+
+The concours alerts, news, job search and exam tools are made for **Morocco**, and the default alert keywords are for **finance**. Change the keywords in `exam/criteria.json` to suit your field.
 
 ## Commands
 

@@ -22,16 +22,21 @@ def criteria():
 
 def load(): return json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {"at": "", "items": []}
 
-def fetch():
-    out = []
-    for n in (1, 2, 3):
-        try: raw = urllib.request.urlopen(urllib.request.Request(FEED.format(n), headers={"User-Agent": "Mozilla/5.0 (local reader)"}), timeout=15).read().decode("utf-8", "replace")
-        except Exception: break
+def read_feed(url):
+        out = []
+        raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (local reader)"}), timeout=15).read().decode("utf-8", "replace")
         for it in re.findall(r"<item>.*?</item>", raw, re.S):
             g = lambda t: html.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", (re.search(f"<{t}>(.*?)</{t}>", it, re.S) or [0, ""])[1])).strip()
             try: when = email.utils.parsedate_to_datetime(g("pubDate")).date().isoformat()
             except Exception: when = ""
             out.append({"title": g("title"), "link": g("link"), "date": when, "cats": " ".join(re.findall(r"<category><!\[CDATA\[(.*?)\]\]>", it))})
+        return out
+
+def fetch():
+    out = []
+    for n in (1, 2, 3):
+        try: out += read_feed(FEED.format(n))
+        except Exception: break
     return out
 
 def judge(it, c):
