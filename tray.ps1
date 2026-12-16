@@ -12,6 +12,10 @@ function Start-Server {
     if (Test-Up) { return }
     $py = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source
     if (-not $py) { $py = (Get-Command pyw.exe -ErrorAction SilentlyContinue).Source }
+    if (-not $py) {
+        [Windows.Forms.MessageBox]::Show('Python was not found. Install it from https://www.python.org/downloads/ (tick "Add python.exe to PATH"), then start Job Hunt again.', 'Job Hunt') | Out-Null
+        exit
+    }
     $script:server = Start-Process $py -ArgumentList 'app.py', '--no-browser' -WorkingDirectory $root -WindowStyle Hidden -PassThru
     for ($i = 0; $i -lt 30 -and -not (Test-Up); $i++) { Start-Sleep -Milliseconds 200 }
 }

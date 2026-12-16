@@ -16,6 +16,7 @@ DEFAULT = {  # all words compared without accents, lowercase
 norm = lambda s: unicodedata.normalize("NFKD", html.unescape(s).lower().replace("’", "'")).encode("ascii", "ignore").decode()
 
 def criteria():
+    CRIT.parent.mkdir(exist_ok=True)
     if not CRIT.exists(): CRIT.write_text(json.dumps(DEFAULT, indent=1, ensure_ascii=False), encoding="utf-8")
     return json.loads(CRIT.read_text(encoding="utf-8"))
 

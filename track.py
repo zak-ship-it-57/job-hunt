@@ -11,9 +11,11 @@ NEW = ["keywords", "match", "applied_on", "follow_up_on", "notes"]
 
 def norm(s): return unicodedata.normalize("NFKD", s.lower()).encode("ascii", "ignore").decode()
 
-rows = list(csv.DictReader(open(ROOT / "jobs.csv", encoding="utf-8-sig")))
-cols = list(rows[0]) + [c for c in NEW if c not in rows[0]]
-master = (ROOT / "resume" / "master.md").read_text(encoding="utf-8")
+reader = csv.DictReader(open(ROOT / "jobs.csv", encoding="utf-8-sig"))
+rows = list(reader)
+cols = list(reader.fieldnames) + [c for c in NEW if c not in reader.fieldnames]
+resume = ROOT / "resume" / "master.md"
+master = resume.read_text(encoding="utf-8") if resume.exists() else ""
 for r in rows:
     for c in cols: r[c] = r.get(c) or ""
     kws = [k.strip() for k in r["keywords"].split(";") if k.strip()]

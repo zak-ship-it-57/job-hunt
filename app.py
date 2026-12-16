@@ -10,6 +10,8 @@ ROOT = pathlib.Path(__file__).parent.resolve()
 PORT = 8765
 EDITABLE = ("study", "tailored", "prep", "resume", "exam")
 CSV = ROOT / "jobs.csv"
+for d in EDITABLE: (ROOT / d).mkdir(exist_ok=True)   # fresh download: these don't exist yet
+if not CSV.exists(): CSV.write_bytes((ROOT / "jobs.example.csv").read_bytes())
 
 def run(script, *args):
     p = subprocess.run([sys.executable, script, *args], cwd=ROOT, capture_output=True, text=True,
@@ -18,9 +20,12 @@ def run(script, *args):
 
 def read_rows(): return list(csv.DictReader(open(CSV, encoding="utf-8-sig")))
 
+def header(): return next(csv.reader(open(CSV, encoding="utf-8-sig")))
+
 def write_rows(rows):
+    cols = list(rows[0]) if rows else header()
     with open(CSV, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+        w = csv.DictWriter(f, fieldnames=cols); w.writeheader(); w.writerows(rows)
 
 def jobs():
     rows = read_rows()
@@ -45,7 +50,7 @@ def set_field(url, field, value):
 def add(d):
     rows = read_rows()
     if any(r["url"] == d["url"].strip() for r in rows): return "This offer is already in the list."
-    r = {c: "" for c in rows[0]}
+    r = {c: "" for c in header()}
     r.update({k: str(d.get(k, "")).strip() for k in ("score", "title", "company", "location", "contract", "url", "keywords", "notes")})
     r.update(status="to review", posted=d.get("posted") or datetime.date.today().isoformat())
     write_rows(rows + [r])
@@ -398,7 +403,8 @@ function caseInfo(p,t){const b=t.match(BX)||[],a=t.match(/\*\*Après\*\* : ([^·
  return {p,title:t.split("\n")[0].replace(/^# /,""),wk:+(a.match(/semaine (\d+)/)?.[1]||0),lvl:t.match(/\*\*Niveau\*\* : (\S+)/)?.[1]||"",n:b.length,d:b.filter(x=>x.includes("[x]")).length}}
 async function studyView(){const[t,D]=await Promise.all([fetch("/file?p=study%2Fplan.md").then(r=>r.text()),fetch("/api/docs").then(r=>r.json()),loadPR()]);
  const cs=D.filter(p=>p.startsWith("study/cases/")),CT=await Promise.all(cs.map(p=>fetch("/file?p="+encodeURIComponent(p)).then(r=>r.text())));
- P={src:t,V:parseVids(t),W:parsePlan(t),news:D.includes("study/news.md"),cases:cs.map((p,i)=>caseInfo(p,CT[i]))};studyDash()}
+ P={src:t,V:parseVids(t),W:parsePlan(t),news:D.includes("study/news.md"),cases:cs.map((p,i)=>caseInfo(p,CT[i]))};
+ if(!P.W.length){$("#study").innerHTML="<p class=m>No study plan yet. In Claude Code, opened in this folder, ask: write me a weekly study plan in study/plan.md, in the format parsePlan in app.py reads.</p>";return}studyDash()}
 const tmText=()=>{const s=T?Math.max(0,Math.round((T.end-Date.now())/1000)):1500;return String(s/60|0).padStart(2,"0")+":"+String(s%60).padStart(2,"0")};
 function beep(){try{const a=new AudioContext(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=880;o.start();o.stop(a.currentTime+.5)}catch{}}
 setInterval(()=>{if(!T)return;const e=$("#tm");if(e)e.textContent=tmText();document.title=tmText()+" · Job Hunt";
