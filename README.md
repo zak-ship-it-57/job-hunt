@@ -2,13 +2,15 @@
 
 A small local app for running a job search: a ranked list of offers, statuses and follow-up dates, tailored resumes turned into PDFs, interview prep and a study dashboard. It runs only on your PC and sends nothing anywhere. Python standard library only, no installs.
 
-## Get it (Windows)
+## Get it (Windows 64-bit)
 
-1. Install [Python 3](https://www.python.org/downloads/) and tick **Add python.exe to PATH**.
-2. On this page choose **Code > Download ZIP**, then extract it where you want to keep it.
-3. Double-click **start.bat**. The app opens at http://127.0.0.1:8765 with an empty job list, and an icon appears near the clock.
+1. Download **[job-hunt-windows.zip](https://github.com/zak-ship-it-57/job-hunt/releases/latest/download/job-hunt-windows.zip)**. Python is included, so there is nothing to install.
+2. Right-click the ZIP, choose **Extract All**, and put the folder where you want to keep it.
+3. Double-click **start.bat**. The app opens at http://127.0.0.1:8765 and an icon appears near the clock.
 
-If Windows warns about `start.bat` because it was downloaded, read the file first, then choose **More info > Run anyway**.
+If Windows warns about `start.bat` because it was downloaded, choose **More info > Run anyway**.
+
+If you download the source code instead, install [Python 3](https://www.python.org/downloads/) first. The `python` commands below need that too.
 
 ## Use it
 

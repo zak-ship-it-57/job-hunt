@@ -10,7 +10,8 @@ $script:server = $null
 function Test-Up { try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1', 8765); $c.Close(); $true } catch { $false } }
 function Start-Server {
     if (Test-Up) { return }
-    $py = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source
+    $py = Join-Path $root 'python\pythonw.exe'   # bundled in the ready-to-run download
+    if (-not (Test-Path $py)) { $py = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source }
     if (-not $py) { $py = (Get-Command pyw.exe -ErrorAction SilentlyContinue).Source }
     if (-not $py) {
         [Windows.Forms.MessageBox]::Show('Python was not found. Install it from https://www.python.org/downloads/ (tick "Add python.exe to PATH"), then start Job Hunt again.', 'Job Hunt') | Out-Null
