@@ -430,9 +430,9 @@ function parsePlan(t){const W=[],ans={},pr={};let w=null,sec="",blk="",box=0;
  for(const l of t.split(/\r?\n/)){let m;
   if(/^\s*(?:- |\d+\. )\[[ x]\]/.test(l)){const d=l.includes("[x]");if(m=l.match(/\] S(\d+) — /))pr[m[1]]={i:box,done:d};else if(w&&sec=="Séances")w.s.push({i:box,done:d,t:l.replace(/^\s*- \[[ x]\] /,"")});box++}
   else if(m=l.match(/^# (?:Bloc \d+ — )?(.*)/)){blk=m[1].replace(/ \(.*\)$/,"");w=null}
-  else if(m=l.match(/^## Semaine (\d+) — (.*)/)){w={n:+m[1],title:m[2],blk,s:[],q:[],voc:[],obj:"",say:"",a:ans[m[1]]||[]};W.push(w);sec=""}
+  else if(m=l.match(/^## Semaine (\d+) — (.*)/)){w={n:+m[1],title:m[2],blk,sec:{},s:[],q:[],voc:[],obj:"",say:"",a:ans[m[1]]||[]};W.push(w);sec=""}
   else if(m=l.match(/^### (.*)/))sec=m[1];
-  else if(w){if(m=l.match(/^\*\*Objectif\*\* : (.*)/))w.obj=m[1];
+  else if(w){if(sec=="Notions clés"||/^Exemple chiffré/.test(sec))(w.sec[sec[0]]??=[]).push(l);if(m=l.match(/^\*\*Objectif\*\* : (.*)/))w.obj=m[1];
    else if(sec=="Auto-évaluation"&&(m=l.match(/^\d+\. (.*)/)))w.q.push(m[1]);
    else if(sec=="Vocabulaire anglais"&&l.includes(" = "))w.voc=l.split(" · ").map(x=>x.split(/ = | ≈ /));
    else if(l.startsWith(">")&&!w.say)w.say=l.replace(/^>\s*/,"")}}
@@ -451,7 +451,7 @@ async function studyView(){const[t,D]=await Promise.all([fetch("/file?p=study%2F
 const tmText=()=>{const s=T?Math.max(0,Math.round((T.end-Date.now())/1000)):1500;return String(s/60|0).padStart(2,"0")+":"+String(s%60).padStart(2,"0")};
 function beep(){try{const a=new AudioContext(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=880;o.start();o.stop(a.currentTime+.5)}catch{}}
 setInterval(()=>{if(!T)return;const e=$("#tm");if(e)e.textContent=tmText();document.title=tmText()+" · Job Hunt";
- if(Date.now()>=T.end){T=null;document.title="Job Hunt";beep();markDay(25,"t").then(()=>{toast("25 minutes done and saved. Take a 5-minute break.");if(!$("#study").hidden&&P)studyDash()})}},1000);
+ if(Date.now()>=T.end){const L=T.len||25;T=null;document.title="Job Hunt";beep();markDay(L,"t").then(()=>{toast(L+" minutes done and saved. Tick the session if you finished it.");if(!$("#study").hidden&&P)studyDash()})}},1000);
 function studyDash(){const W=P.W,S=W.flatMap(w=>w.s),d=S.filter(s=>s.done).length,pc=S.length?Math.round(100*d/S.length):0,cw=curW(),nx=cw.s.find(s=>!s.done),D=PR.days;
  let st=0;const x=new Date();if(!(fmt(x) in D))x.setDate(x.getDate()-1);while(fmt(x) in D){st++;x.setDate(x.getDate()-1)}
  const dots=[...Array(14)].map((_,i)=>{const y=addD(i-13);return `<i class="${y in D?"on":""}" title="${y}${D[y]?" · "+D[y]+" min":""}"></i>`}).join("");
@@ -461,13 +461,25 @@ function studyDash(){const W=P.W,S=W.flatMap(w=>w.s),d=S.filter(s=>s.done).lengt
   ${due?`<button class="b" style="margin-top:8px" data-sp=quiz data-w=due>Review ${due} card${due>1?"s":""} due</button>`:`<div class=m style="margin-top:8px">No cards due today ✓</div>`}</div>
  <div class="card now-c" style="--c:${colOf(cw.n)}"><div class=m>THIS WEEK · ${esc(cw.blk)}</div><div style="font:600 19px Georgia,serif;margin:4px 0">Semaine ${cw.n} — ${esc(cw.title)}</div><div class=m>${inl(cw.obj)}</div>
   ${nx?`<label class=next><input type=checkbox data-b=${nx.i}><span><b>Next:</b> ${inl(nx.t)}</span></label>`:`<p>All sessions done. Take the quiz, then move on.</p>`}
-  <div class=links><button class=b data-go=${cw.n}>Open this week</button>${cw.q.length?`<button class="b g" data-sp=quiz data-w=${cw.n}>Quiz this week</button>`:""}<button class="b g" data-nt=${cw.n}>My notes</button></div></div>
+  <div class=links><button class=b data-wp=${cw.n}>Open this week</button>${cw.q.length?`<button class="b g" data-sp=quiz data-w=${cw.n}>Quiz this week</button>`:""}<button class="b g" data-nt=${cw.n}>My notes</button></div></div>
  <div class=card><div class=m>STUDY STREAK</div><div style="font:600 30px Georgia,serif">${st} day${st==1?"":"s"}</div><div class=m>${wm} min studied this week</div><div class=dots>${dots}</div>
   <div class=timer><span id=tm>${tmText()}</span>${T?`<button class="b g" data-tm=stop>Stop</button>`:`<button class=b data-tm=go>▶ Focus 25 min</button>`}</div></div></div>
  <div class=bar>${[["Learn",[["weeks","Weeks"],["videos","Videos"],["notes","My notes"]]],["Practice",[["quiz","Quiz"],["cases","Practice cases"],["mock","Mock interview"],["vocab","Vocabulary"]]],["Review",[["say","Interview phrases"],["review","Weekly review"]]]].map(([g,L])=>`<span class=m style="margin-left:6px">${g}</span>`+L.map(([k,l])=>`<span class="chip ${SP==k?"on":""}" data-sp=${k}>${l}</span>`).join("")).join("")}<span class=sp></span>
   <button class="b g" data-go=0>Full plan</button>${P.news?`<a class="b g" href="#doc=${encodeURIComponent("study/news.md")}">Saved news</a>`:""}</div>
  <div id=spn></div><div id=snews></div>`;studyPanel();studyNews()}
-let IVD=null,IM=null,IT="all";
+let IVD=null,IM=null,IT="all",WK=1;
+function weekPanel(){const w=P.W.find(x=>x.n==WK)||curW();WK=w.n;const vids=P.V.filter(v=>v.lab=="S"+w.n),wt=PR.watched,n=w.s.filter(s=>s.done).length,k=[...new Set(P.W.map(x=>x.blk))].indexOf(w.blk),prev=P.W.find(x=>x.n==w.n-1),next=P.W.find(x=>x.n==w.n+1),ex=w.sec.E?.join("\n");
+ const sess=w.s.map((s,j)=>{const mins=/\((\d+) h\)/.test(s.t)?60*s.t.match(/\((\d+) h\)/)[1]:60,run=T&&T.len==mins&&T.wk==w.n&&T.j==j;
+  return `<div class=card style="margin-bottom:8px;${s.done?"opacity:.6":""}"><label style="display:flex;gap:10px;align-items:flex-start"><input type=checkbox data-b=${s.i} ${s.done?"checked":""} style="margin-top:4px"><span>${inl(s.t)}</span></label>
+   ${s.done?"":`<div class=links style="margin-left:26px">${run?`<span class=m>Running: see the timer above</span><button class="b g" data-tm=stop>Stop</button>`:`<button class="b g" data-ss=${mins} data-wk=${w.n} data-j=${j}>▶ Start ${mins/60} h session</button>`}</div>`}</div>`}).join("");
+ $("#spn").innerHTML=`<div class=bar><button class="b g" data-sp=weeks>← All weeks</button>${prev?`<button class="b g" data-wp=${prev.n}>‹ Week ${prev.n}</button>`:""}${next?`<button class="b g" data-wp=${next.n}>Week ${next.n} ›</button>`:""}<span class=sp></span><button class="b g" data-go=${w.n}>Open in the full plan</button></div>
+  <div class="card" style="border-top:4px solid ${COL[k]};margin-bottom:12px"><div class=m>Semaine ${w.n} · ${esc(w.blk)}</div><h2 style="font:600 22px Georgia,serif;margin:4px 0">${esc(w.title)}</h2><p>${inl(w.obj)}</p><div class=mini><b style="width:${w.s.length?100*n/w.s.length:0}%;background:${COL[k]}"></b></div><div class=m>${n}/${w.s.length} sessions done</div></div>
+  <div class=bar><span class=m>Learn it your way:</span><button class="b g" data-ly=open data-t=wn>📖 Read</button>${w.sec.N?`<button class="b g" data-ly=N>🔊 Listen to the key notions</button>`:""}${ex?`<button class="b g" data-ly=E>🔊 Listen to the example</button>`:""}${vids.length?`<button class="b g" data-ly=open data-t=wv>▶ Watch</button>`:""}${w.q.length?`<button class="b g" data-sp=quiz data-w=${w.n}>✍ Practice</button>`:""}<button class="b g" data-ly=stop>■ Stop audio</button></div>
+  ${w.sec.N?`<details id=wn class=card style="margin-bottom:12px"><summary><b>1. Read the key notions</b> <span class=m>(10 min, before the sessions)</span></summary><div class=md style="border:0;padding:0">${md(w.sec.N.join("\n"))}</div></details>`:""}
+  <h3 style="margin:14px 0 8px">2. Sessions</h3>${sess}
+  ${vids.length?`<details id=wv class=card style="margin:12px 0"><summary><b>Prefer to watch?</b> <span class=m>(${vids.length} videos for this week, FR and EN; tick them as you go)</span></summary>${vids.map(v=>`<label class=vid><input type=checkbox data-vw="${v.id}" data-l="${v.lab}" ${wt[v.id]?"checked":""}><span><a href="${esc(v.u)}" target=_blank>${inl(v.t)}</a> <span class=m>${esc(v.ch)}${v.pl?" · playlist":""}</span> ${v.lg?`<span class=tag>${v.lg}</span>`:""}</span></label>`).join("")}</details>`:""}
+  ${ex?`<details id=we class=card style="margin:12px 0"><summary><b>3. Worked example</b> <span class=m>(try it yourself first)</span></summary><div class=md style="border:0;padding:0">${md(ex)}</div></details>`:""}
+  <h3 style="margin:14px 0 8px">${ex?4:3}. Check yourself</h3><div class=links>${w.q.length?`<button class=b data-sp=quiz data-w=${w.n}>Quiz this week (${w.q.length} cards)</button>`:""}<button class="b g" data-nt=${w.n}>Write my one-page note</button>${w.voc.length?`<button class="b g" data-sp=vocab>Vocabulary</button>`:""}</div>`}
 async function mockLoad(){if(IVD)return;IVD=[];const r=await fetch("/file?p=study%2Finterview.md");if(!r.ok)return;let th="",q=null;
  for(const l of (await r.text()).split(/\r?\n/)){let m;if(m=l.match(/^## (.*)/))th=m[1];else if(m=l.match(/^### (.*)/)){q={th,q:m[1],a:""};IVD.push(q)}else if(q&&l.trim())q.a+=(q.a?" ":"")+l.trim()}}
 async function mockPanel(){await mockLoad();const el=$("#spn");if(SP!="mock")return;if(!IVD.length){el.innerHTML="<p class=m>No questions yet: study/interview.md is missing.</p>";return}
@@ -482,13 +494,14 @@ async function mockPanel(){await mockLoad();const el=$("#spn");if(SP!="mock")ret
  clearInterval(IM.h);if(c&&!IM.show)IM.h=setInterval(()=>{const e=$("#ivt");if(!e)return clearInterval(IM.h);const r=Math.max(0,120-Math.floor((Date.now()-IM.t0)/1000));e.textContent=r?Math.floor(r/60)+":"+String(r%60).padStart(2,"0"):"time's up"},500)}
 function studyPanel(){const W=P.W,el=$("#spn"),bl=[...new Set(W.map(w=>w.blk))],cw=curW(),t=today();$("#snews").hidden=SP!="weeks";
  if(SP=="weeks")el.innerHTML=`<div class=blks>${bl.map((b,k)=>`<div><h4 class=bh style="color:${COL[k]}">${k+1}. ${esc(b)}</h4>${W.filter(w=>w.blk==b).map(w=>{const d=w.s.filter(s=>s.done).length,dn=wdone(w);
-  return `<div class="card wk ${dn?"done":""} ${w==cw?"now":""}" style="--c:${COL[k]}" data-go=${w.n}><div class=m>Semaine ${w.n}${dn?" · ✓ done":w==cw?" · now":""}</div><b>${esc(w.title)}</b><div class=mini><b style="width:${w.s.length?100*d/w.s.length:0}%"></b></div><div class=m>${d}/${w.s.length} sessions</div></div>`}).join("")}</div>`).join("")}</div>`;
+  return `<div class="card wk ${dn?"done":""} ${w==cw?"now":""}" style="--c:${COL[k]}" data-wp=${w.n}><div class=m>Semaine ${w.n}${dn?" · ✓ done":w==cw?" · now":""}</div><b>${esc(w.title)}</b><div class=mini><b style="width:${w.s.length?100*d/w.s.length:0}%"></b></div><div class=m>${d}/${w.s.length} sessions</div></div>`}).join("")}</div>`).join("")}</div>`;
  if(SP=="videos"){const wt=PR.watched,V=P.V.filter(v=>VF=="all"||!wt[v.id]),labs=[...new Set(P.V.map(v=>v.lab))],lw=l=>l=="Bonus"?"Bonus — Anglais financier":"Semaine "+l.slice(1)+" — "+(W.find(w=>"S"+w.n==l)?.title||""),got=P.V.filter(v=>wt[v.id]).length;
   el.innerHTML=`<div class=bar><span class="chip ${VF=="all"?"on":""}" data-vf=all>All</span><span class="chip ${VF=="new"?"on":""}" data-vf=new>Not watched</span><span class="prog"><i><b style="width:${100*got/P.V.length}%"></b></i>${got}/${P.V.length} watched</span></div>
   <p class=m>Every video in the plan, week by week (the ones in the sessions and the extras). Videos open on YouTube in a new tab; tick them here when you're done. FR = French, EN = English.</p>`+
   labs.map(l=>{const L=V.filter(v=>v.lab==l);return L.length?`<details class=card style="margin-bottom:10px" ${l=="S"+cw.n||l==VO?"open":""}><summary><b>${esc(lw(l))}</b> <span class=m>${L.filter(v=>wt[v.id]).length}/${P.V.filter(v=>v.lab==l).length} watched</span></summary>
    ${L.map(v=>`<label class=vid><input type=checkbox data-vw="${v.id}" data-l="${l}" ${wt[v.id]?"checked":""}><span><a href="${esc(v.u)}" target=_blank>${inl(v.t)}</a> <span class=m>${esc(v.ch)}${v.pl?" · playlist":""}</span> ${v.lg?`<span class=tag>${v.lg}</span>`:""}</span></label>`).join("")}</details>`:""}).join("")||"<p class=m>All watched. Well done!</p>"}
  if(SP=="mock")mockPanel();
+ if(SP=="week")weekPanel();
  if(SP=="quiz"){const C=cards(),ok=W.filter(w=>w.q.length);
   if(!QZ){const pick=C.filter(c=>QS=="due"?isDue(c):QS=="all"||(QS=="done"?soFar(c.w):c.w.n==QS));QZ={deck:shuf(pick).sort((a,b)=>(PR.quiz[a.k]?.lv??-1)-(PR.quiz[b.k]?.lv??-1)),i:0,show:false,ok:0,n:0}}
   const c=QZ.deck[QZ.i],s=c&&PR.quiz[c.k];el.innerHTML=`<div class=bar><select id=qs style="max-width:320px">${[["due",`Due for review (${C.filter(isDue).length})`],["done","Weeks so far"],["all","All weeks"],...ok.map(w=>[w.n,"Semaine "+w.n+" — "+w.title])].map(([v,l])=>`<option value="${v}" ${QS==v?"selected":""}>${esc(l)}</option>`).join("")}</select>
@@ -518,14 +531,19 @@ function studyPanel(){const W=P.W,el=$("#spn"),bl=[...new Set(W.map(w=>w.blk))],
 async function studyNews(){try{if(!N)N=await (await fetch("/api/news")).json();const L=N.filter(i=>i.tags.some(t=>["Banks & credit","Central bank & rates"].includes(t))).slice(0,4);
  if(L.length&&!$("#study").hidden)$("#snews").innerHTML=`<h3 style="font:600 17px Georgia,serif;margin:22px 0 10px">Stay up to date: latest banking news</h3>`+L.map(i=>`<div class=art><div class=m>${esc(i.source)} · ${ago(i.date)}</div><a class=t href="${esc(i.link)}" target=_blank><b>${esc(i.title)}</b></a>
   <div class=links><button class="b g" data-sn="${N.indexOf(i)}">Save</button><button class="b g" data-an="${N.indexOf(i)}">Ask Claude</button></div></div>`).join("")+`<a class=more href="#news">All news →</a>`}catch{}}
-$("#study").onclick=async e=>{const d=e.target.closest("[data-go],[data-sp],[data-qa],[data-vc],[data-cp],[data-sn],[data-an],[data-tm],[data-cn],[data-nt],[data-wk],[data-vf],[data-iv],#nsv")?.dataset;if(!d)return;if(e.target.closest("a[href='#']"))e.preventDefault();
- if(d.go)openPlan(+d.go);if(d.vf){VF=d.vf;studyPanel()}if(d.sp){SP=d.sp;if(d.w){QS=d.w;QZ=null}studyDash()}if(d.nt){SP="notes";NW=+d.nt;studyDash()}
+$("#study").onclick=async e=>{const d=e.target.closest("[data-go],[data-sp],[data-qa],[data-vc],[data-cp],[data-sn],[data-an],[data-tm],[data-cn],[data-nt],[data-wk],[data-vf],[data-iv],[data-wp],[data-ss],[data-ly],#nsv")?.dataset;if(!d)return;if(e.target.closest("a[href='#']"))e.preventDefault();
+ if(d.go)openPlan(+d.go);if(d.vf){VF=d.vf;studyPanel()}if(d.sp){window.speechSynthesis?.cancel();SP=d.sp;if(d.w){QS=d.w;QZ=null}studyDash()}if(d.nt){SP="notes";NW=+d.nt;studyDash()}
  if(d.cp)copy(P.W.find(w=>w.n==d.cp).say.replace(/[«»]/g,"").trim(),"Copied");if(d.sn)toast((await post("/api/savenews",N[d.sn])).out);if(d.an)askNews(N[d.an]);
  if(d.cn)copy(`Relis ma fiche de la semaine ${d.cn} (${noteP(d.cn)}) : corrige les erreurs et dis-moi ce qui manque par rapport à la semaine ${d.cn} de study/plan.md, sans réécrire la fiche à ma place.`);
  if(d.wk)copy("Fais-moi une fiche de révision courte sur ces points où je me trompe (explication simple, un exemple chiffré marocain, une question d'entraînement avec corrigé) :\n"+$("#spn ul").innerText);
  if(e.target.id=="nsv")$("#ntx").dispatchEvent(new Event("change",{bubbles:true}));
  if(d.tm=="go"){T={start:Date.now(),end:Date.now()+25*60000};studyDash()}
  if(d.tm=="stop"){const m=Math.floor((Date.now()-T.start)/60000);T=null;document.title="Job Hunt";if(m)await markDay(m,"t");toast(m?m+" min saved":"Timer stopped");studyDash()}
+ if(d.ly){const sy=window.speechSynthesis;sy?.cancel();if(d.ly=="open"){const e=$("#"+d.t);e.open=true;e.scrollIntoView({behavior:"smooth"})}
+  else if(d.ly!="stop"){if(!sy)return toast("This browser can't read aloud");const w=P.W.find(x=>x.n==WK),t=document.createElement("div");t.innerHTML=md(w.sec[d.ly].join("\n"));
+   const e=$("#"+(d.ly=="N"?"wn":"we"));if(e)e.open=true;toast("Reading aloud…");for(const x of t.querySelectorAll("h1,h2,h3,h4,p,li,tr")){const u=new SpeechSynthesisUtterance(x.textContent.replace(/\s+/g," ").trim());u.lang="fr-FR";u.rate=.95;if(u.text)sy.speak(u)}}}
+ if(d.wp){SP="week";WK=+d.wp;studyDash()}
+ if(d.ss){T={start:Date.now(),end:Date.now()+d.ss*60000,len:+d.ss,wk:+d.wk,j:+d.j};studyDash()}
  if(d.iv){if(d.iv=="show")IM.show=true;else if(d.iv=="again")IM=null;else{const c=IM.deck[IM.i],s=PR.iv[c.q]??={ok:0,miss:0};d.iv==1?s.ok++:s.miss++;s.l=+d.iv;IM.n++;IM.ok+=+d.iv;IM.i++;IM.show=false;IM.t0=Date.now();markDay(0,"i"+d.iv)}studyPanel()}
  if(d.vc){if(d.vc=="show")VC.show=true;else{VC.i++;VC.show=false;markDay()}studyPanel()}
  if(d.qa){if(d.qa=="show")QZ.show=true;else if(d.qa=="again")QZ=null;else{const c=QZ.deck[QZ.i],s=PR.quiz[c.k]??={lv:0,due:today(),ok:0,miss:0};
