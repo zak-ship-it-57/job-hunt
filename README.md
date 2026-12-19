@@ -14,7 +14,8 @@ If you download the source code instead, install [Python 3](https://www.python.o
 
 ## Use it
 
-- **Find jobs**: type a job title and a city. It searches two Moroccan job boards (Dreamjob and iJob), adds results to your list in one click, and links the same search on LinkedIn, Indeed and Google.
+- **Find jobs**: type a job title and a city. It searches two Moroccan job boards (Dreamjob and iJob), adds results to your list in one click (marking the ones already there), filters by site and date, and links the same search on LinkedIn, Indeed and Google. Each offer can also have a closing date, with a reminder a week before.
+- **Tailor resume** (button on each offer): writes a resume and cover letter for that offer. Offline it reorders your resume by the offer's keywords and fills a letter template. If you paste a Claude API key in the My resume tab, Claude writes them instead; then your resume and the offer text are sent to Anthropic (a few cents each). The key stays in settings.json on your PC. Always read the result before sending it.
 - **My resume**: fill in the template, press **Save + make PDF**, and you get a designed PDF and a plain one for job sites.
 - **Jobs**: set each offer's status; follow-up dates are filled in for you.
 

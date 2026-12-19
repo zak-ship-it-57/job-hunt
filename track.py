@@ -7,7 +7,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = pathlib.Path(__file__).parent
 TODAY = datetime.date.today()
-NEW = ["keywords", "match", "applied_on", "follow_up_on", "notes"]
+NEW = ["keywords", "match", "applied_on", "follow_up_on", "notes", "deadline"]
 
 def norm(s): return unicodedata.normalize("NFKD", s.lower()).encode("ascii", "ignore").decode()
 

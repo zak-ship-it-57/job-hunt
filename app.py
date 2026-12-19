@@ -1,7 +1,7 @@
 """Local interface for the job hunt: jobs, statuses, notes, follow-ups, documents, study progress, rebuild.
 Usage: python app.py   (or double-click start.bat) -> opens http://127.0.0.1:8765
 Runs only on this PC; nothing is sent anywhere."""
-import concours, lf, csv, threading, datetime, email.utils, html, json, os, pathlib, re, subprocess, sys, time, unicodedata, urllib.request, webbrowser
+import concours, lf, tailor, csv, threading, datetime, email.utils, html, json, os, pathlib, re, subprocess, sys, time, unicodedata, urllib.request, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote_plus
@@ -40,18 +40,30 @@ def jobs():
     return rows
 
 def set_field(url, field, value):
-    if field not in ("status", "notes"): raise PermissionError(field)
+    if field not in ("status", "notes", "deadline"): raise PermissionError(field)
     rows = read_rows()
     for r in rows:
         if r["url"] == url: r[field] = value
     write_rows(rows)
     return run("track.py")
 
+def tailor_job(url):
+    row = next((r for r in read_rows() if r["url"] == url), None)
+    if not row: return "Offer not found."
+    if not (ROOT / "resume" / "master.md").exists(): return "Write your resume in the My resume tab first."
+    try: msg, f = tailor.run(row)
+    except Exception as e: return f"Could not tailor: {e}"
+    rows = read_rows()
+    for r in rows:
+        if r["url"] == url: r["tailored_resume"] = f
+    write_rows(rows)
+    return msg + "\n" + run("track.py")
+
 def add(d):
     rows = read_rows()
     if any(r["url"] == d["url"].strip() for r in rows): return "This offer is already in the list."
     r = {c: "" for c in header()}
-    r.update({k: str(d.get(k, "")).strip() for k in ("score", "title", "company", "location", "contract", "url", "keywords", "notes")})
+    r.update({k: str(d.get(k, "")).strip() for k in ("score", "title", "company", "location", "contract", "url", "keywords", "notes", "deadline") if k in r})
     r.update(status="to review", posted=d.get("posted") or datetime.date.today().isoformat())
     write_rows(rows + [r])
     return "Added. " + run("track.py")
@@ -171,6 +183,8 @@ Calcule le nombre de semaines entre aujourd'hui et la date de l'écrit, puis ré
 """, encoding="utf-8")
     return p.relative_to(ROOT).as_posix()
 
+if "deadline" not in header(): run("track.py")   # older lists get the new column
+
 def watch():
     while True:
         try: concours.check()
@@ -193,6 +207,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/": return self.send(PAGE, "text/html")
         if u.path == "/icon.png": return self.send((ROOT / "icon.png").read_bytes(), "image/png")
         if u.path == "/api/jobs": return self.send(jobs())
+        if u.path == "/api/ai": return self.send({"on": tailor.has_key()})
         if u.path == "/api/docs": return self.send(docs())
         if u.path == "/api/find": return self.send(find(q.get("q", [""])[0], q.get("city", [""])[0]))
         if u.path == "/api/news": return self.send(news("force" in q))
@@ -213,6 +228,8 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or "{}")
         if self.path == "/api/set": return self.send({"out": set_field(d["url"], d["field"], d["value"])})
+        if self.path == "/api/tailor": return self.send({"out": tailor_job(d["url"])})
+        if self.path == "/api/key": tailor.set_key(d["key"]); return self.send({"on": tailor.has_key()})
         if self.path == "/api/prep": return self.send({"p": prep(d)})
         if self.path == "/api/add": return self.send({"out": add(d)})
         if self.path == "/api/savenews": return self.send({"out": save_news(d)})
@@ -293,15 +310,16 @@ pre#log{white-space:pre-wrap;background:var(--card);border:1px solid var(--line)
   <label class=w>Offer link *<input name=url type=url required></label>
   <label>Contract<input name=contract placeholder=CDI></label><label>Fit /100 (optional)<input name=score type=number min=0 max=100></label><label>Posted<input name=posted type=date></label>
   <label class=w>Keywords from the posting (separate with ;)<input name=keywords placeholder="analyse financière; risque crédit; PME"></label>
-  <label class=w>Notes<input name=notes></label><div class=w><button class=b>Add</button> <span class=m>Write your resume in the My resume tab.</span></div>
+  <label>Closes<input name=deadline type=date></label><label class=w>Notes<input name=notes></label><div class=w><button class=b>Add</button> <span class=m>Write your resume in the My resume tab.</span></div>
  </form></details></div>
  <div id=list></div></section>
 <section id=find hidden>
  <form class=bar id=ff><input id=fq placeholder="Job title, e.g. comptable" required><input id=fc placeholder="City (optional)"><button class=b>Search</button></form>
- <p class=m>Searches Dreamjob and iJob (Morocco). For other sites or countries, open the same search here:</p><div class=links id=fx></div><div id=fl style=margin-top:12px></div></section>
+ <p class=m>Searches Dreamjob and iJob (Morocco). For other sites or countries, open the same search here:</p><div class=links id=fx></div><div class=bar id=fb hidden><select id=fs><option value="">All sites<option>Dreamjob<option>iJob</select><select id=fa><option value=0>Any date<option value=7>Last 7 days<option value=30>Last 30 days</select></div><div id=fl style=margin-top:12px></div></section>
 <section id=resume hidden>
  <div class=bar><button class=b id=rm>Save + make PDF</button><a class="b g" id=rp target=_blank href="/file?p=pdf/my-resume.pdf" hidden>Open designed PDF</a><a class="b g" id=ra target=_blank href="/file?p=pdf/ats/my-resume.pdf" hidden>Open plain PDF (job sites)</a></div>
  <p class=m>Replace the example with your own details. Keep the first 6 lines in the same places, start each section with ##, each job with ### and each bullet with a dash. A photo saved as resume/photo.jpg is added to the designed PDF.</p>
+ <details class=m style="margin-bottom:10px"><summary id=aiS>Better tailoring with Claude (optional)</summary><p>Without a key, "Tailor resume" on a job reorders your resume by the offer's keywords and fills a letter template, offline. With a Claude API key (console.anthropic.com), Claude rewrites both for each offer; your resume and the offer text are then sent to Anthropic, and each document costs a few cents. The key stays in settings.json on this PC.</p><form id=kf class=bar><input id=kk type=password placeholder="sk-ant-…" autocomplete=off><button class=b>Save key</button></form></details>
  <textarea id=rt style="width:100%;height:65vh;font:13px/1.5 Consolas,monospace;padding:12px" spellcheck=false></textarea></section>
 <section id=study hidden></section><section id=docs hidden></section><section id=news hidden></section><pre id=log hidden></pre></main><div id=toast></div>
 <script>
@@ -325,6 +343,8 @@ function jobsView(){
  const today=new Date().toISOString().slice(0,10),due=J.filter(r=>r.status=="applied"&&r.follow_up_on&&r.follow_up_on<=today),n=s=>J.filter(r=>r.status==s).length;
  const open=J.filter(r=>!["rejected","closed"].includes(r.status)).length,q=$("#q").value.toLowerCase();
  let h=`<div class=stats><div class=stat><b>${open}</b><span>open offers</span></div><div class=stat><b>${n("applied")}</b><span>applied</span></div><div class=stat><b>${n("interview")+n("offer")}</b><span>interviews & offers</span></div><div class=stat><b style="color:${due.length?"var(--warn)":"inherit"}">${due.length}</b><span>follow-ups due</span></div></div>`;
+ const soon=J.filter(r=>r.status=="to review"&&r.deadline&&r.deadline>=today&&r.deadline<=new Date(Date.now()+7*864e5).toISOString().slice(0,10));
+ if(soon.length)h+=`<div class=alert><b>Closing within a week:</b> ${soon.map(r=>esc(r.company)+" — "+esc(r.title)+" ("+r.deadline+")").join(" · ")}. Apply before the deadline.</div>`;
  if(due.length)h+=`<div class=alert><b>Follow up today:</b> ${due.map(r=>esc(r.company)+" — "+esc(r.title)).join(" · ")}. Send a short polite message asking about your application.</div>`;
  h+=`<div class=bar>`+["open","all",...S].map(s=>`<span class="chip ${F==s?"on":""}" data-f="${s}">${s}${S.includes(s)?" ("+n(s)+")":""}</span>`).join("")+`</div>`;
  $("#top").innerHTML=h;
@@ -332,18 +352,22 @@ function jobsView(){
  $("#list").innerHTML=J.filter(keep).sort((a,b)=>(+b.score||0)-(+a.score||0)).map(r=>{const i=J.indexOf(r);return `<div class=job data-s="${r.status}">
   <div class=score title="How well this offer fits you (skills, seniority, location, contract), out of 100">${esc(r.score)||"–"}<small>fit /100</small></div>
   <div><div class=t>${esc(r.title)}</div>
-  <div class=m>${esc([r.company,r.location,r.contract,r.posted&&"posted "+r.posted].filter(Boolean).join(" · "))}${r.applied_on?" · applied "+r.applied_on:""}${r.follow_up_on&&r.status=="applied"?" · follow up "+r.follow_up_on:""}</div>
+  <div class=m>${esc([r.company,r.location,r.contract,r.posted&&"posted "+r.posted].filter(Boolean).join(" · "))}${r.deadline&&r.status=="to review"?" · closes "+r.deadline:""}${r.applied_on?" · applied "+r.applied_on:""}${r.follow_up_on&&r.status=="applied"?" · follow up "+r.follow_up_on:""}</div>
   ${r.why_fit?`<div class=why>${esc(r.why_fit)}</div>`:""}${r.gaps?`<div class="m gap">Gap: ${esc(r.gaps)}</div>`:""}${r.match?`<div class=match>Keywords: ${esc(r.match)}</div>`:""}
   <div class=links><a href="${esc(r.url)}" target=_blank>Offer ↗</a>${Object.entries(r.files).map(([k,p])=>k=="Prep"?`<a href="#doc=${encodeURIComponent(p)}">Study & prep${r.study?` <span class=study>${r.study}</span>`:""}</a>`:`<a href="/file?p=${encodeURIComponent(p)}" target=_blank>${k}</a>`).join("")}</div>
   <details ${r.notes?"open":""}><summary>Notes</summary><textarea data-n="${i}" placeholder="Contact name, interview date, what they said…">${esc(r.notes)}</textarea></details></div>
   <div class=side><select data-s="${i}">${S.map(s=>`<option ${s==r.status?"selected":""}>${s}</option>`).join("")}</select>
+  <label class=m>Closes <input type=date data-d="${i}" value="${esc(r.deadline)}"></label>
+  <button class="b g" data-t="${i}" title="Writes a resume and cover letter for this offer from your My resume tab">${r.tailored_resume?"Re-tailor":"Tailor resume"}</button>
   <button class="b g" data-c="${i}">Copy Claude prompt</button></div></div>`}).join("")||"<p class=m>No offers here.</p>"}
 $("#top").onclick=e=>{if(e.target.dataset.f){F=e.target.dataset.f;jobsView()}};$("#q").oninput=jobsView;
-$("#list").onclick=e=>{const c=e.target.dataset.c;if(c==null)return;const r=J[c],who=`"${r.title}"${r.company?" at "+r.company:""}`;
+$("#list").onclick=async e=>{const t0=e.target.dataset.t;if(t0!=null){if(J[t0].tailored_resume&&!confirm("This replaces the resume and letter already written for this offer. Continue?"))return;toast("Writing… this can take a minute");e.target.disabled=true;toast((await post("/api/tailor",{url:J[t0].url})).out.split("\n")[0]);return load()}
+ const c=e.target.dataset.c;if(c==null)return;const r=J[c],who=`"${r.title}"${r.company?" at "+r.company:""}`;
  const t=r.status=="interview"?(r.files.Prep?`/job-hunt mock interview for ${who} (prep sheet ${r.files.Prep})`:`/job-hunt interview prep + study plan for ${who}`)
   :r.tailored_resume?`/job-hunt review my resume ${r.tailored_resume} for ${who}${r.files.Letter?"":" and write a cover letter"}`:`/job-hunt score this offer and tailor a resume: ${who} (${r.url})`;
  navigator.clipboard.writeText(t);toast("Copied — paste it in Claude Code")};
-$("#list").onchange=async e=>{const s=e.target.dataset.s,n=e.target.dataset.n;
+$("#list").onchange=async e=>{const s=e.target.dataset.s,n=e.target.dataset.n,d=e.target.dataset.d;
+ if(d!=null){await post("/api/set",{url:J[d].url,field:"deadline",value:e.target.value});toast("Deadline saved");load()}
  if(s!=null){await post("/api/set",{url:J[s].url,field:"status",value:e.target.value});toast(e.target.value=="interview"?"Interview! Use \"Copy Claude prompt\" to get a prep sheet and study plan":"Status saved: "+e.target.value);load()}
  if(n!=null){await post("/api/set",{url:J[n].url,field:"notes",value:e.target.value});J[n].notes=e.target.value;toast("Notes saved")}};
 $("#add form").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const o=await post("/api/add",d);
@@ -547,13 +571,18 @@ const go=h=>location.hash==h?route():location.hash=h;
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{const v=b.dataset.v;if(v=="jobs"){history.replaceState(null,"","/");show("jobs");load()}
  else if(v=="exam")go("#doc=exam%2Fplan.md");else if(["find","resume","news","study"].includes(v))go("#"+v);else{show("docs");docsView()}});
 function route(){if(location.hash=="#find")return show("find");if(location.hash=="#resume"){show("resume");return resumeView()}if(location.hash=="#news"){show("news");return newsView()}if(location.hash=="#study"){show("study");return studyView()}const m=location.hash.match(/^#doc=(.+)/);if(m){cur=decodeURIComponent(m[1]);show(cur.startsWith("study/")?"study":cur.startsWith("exam/")?"exam":"docs","docs");docsView()}}
-let FR=[];
+let FR=[],FX=[];
 $("#ff").onsubmit=async e=>{e.preventDefault();const q=$("#fq").value.trim(),c=$("#fc").value.trim(),E=encodeURIComponent;
  $("#fx").innerHTML=[["LinkedIn",`https://www.linkedin.com/jobs/search/?keywords=${E(q)}&location=${E(c||"Morocco")}`],["Indeed",`https://ma.indeed.com/jobs?q=${E(q)}&l=${E(c)}`],["Google",`https://www.google.com/search?q=${E("offre emploi "+q+" "+c)}`]].map(([n,u])=>`<a target=_blank href="${u}">${n}</a>`).join("");
- $("#fl").innerHTML="<p class=m>Searching…</p>";const D=await (await fetch(`/api/find?q=${E(q)}&city=${E(c)}`)).json();FR=D.items;
- $("#fl").innerHTML=(D.failed.length?`<p class=gap>Could not reach: ${D.failed.join(", ")}</p>`:"")+(FR.map((i,n)=>`<div class=art><div class=m>${i.source} · ${i.date}</div><a class=t href="${esc(i.link)}" target=_blank><b>${esc(i.title)}</b></a><button class="b g" data-add=${n}>Add to my list</button></div>`).join("")||"<p class=m>No results. Try one word, or leave the city empty.</p>")};
-$("#fl").onclick=async e=>{const n=e.target.dataset.add;if(n==null)return;const i=FR[n];toast((await post("/api/add",{title:i.title,url:i.link,company:"",posted:i.date})).out.split("\n")[0]);load()};
+ $("#fl").innerHTML="<p class=m>Searching…</p>";const D=await (await fetch(`/api/find?q=${E(q)}&city=${E(c)}`)).json();FR=D.items;FX=D.failed;findList()};
+const findList=()=>{const age=+$("#fa").value,src=$("#fs").value,urls=new Set(J.map(r=>r.url)),lim=age?new Date(Date.now()-age*864e5).toISOString().slice(0,10):"";$("#fb").hidden=false;
+ const L=FR.map((i,n)=>[i,n]).filter(([i])=>(!src||i.source==src)&&i.date>=lim);
+ $("#fl").innerHTML=(FX.length?`<p class=gap>Could not reach: ${FX.join(", ")}</p>`:"")+(L.map(([i,n])=>`<div class=art><div class=m>${i.source} · ${i.date}</div><a class=t href="${esc(i.link)}" target=_blank><b>${esc(i.title)}</b></a>${urls.has(i.link)?"<span class=study>✓ In your list</span>":`<button class="b g" data-add=${n}>Add to my list</button>`}</div>`).join("")||"<p class=m>No results. Try one word, leave the city empty, or widen the date.</p>")};
+$("#fb").onchange=findList;
+$("#fl").onclick=async e=>{const n=e.target.dataset.add;if(n==null)return;const i=FR[n];toast((await post("/api/add",{title:i.title,url:i.link,company:"",posted:i.date})).out.split("\n")[0]);await load();findList()};
 const EXAMPLE="# Your Name\n\n**Job title you want**\n\nyou@example.com · +212 600 000000\nCity, Country · linkedin.com/in/you\n\n## Profil\nTwo lines about you.\n\n## Expérience professionnelle\n\n### Job title — Company\n*Jan 2024 – today*\n- What you did\n\n## Formation\n- **Degree** — School (2023)\n\n## Compétences\n- Excel\n\n## Langues\nArabic · French · English\n";
+const aiState=async()=>{$("#aiS").textContent="Better tailoring with Claude (optional): "+((await (await fetch("/api/ai")).json()).on?"on":"off")};aiState();
+$("#kf").onsubmit=async e=>{e.preventDefault();await post("/api/key",{key:$("#kk").value});$("#kk").value="";aiState();toast("Saved")};
 const pdfLinks=on=>{$("#rp").hidden=$("#ra").hidden=!on};
 async function resumeView(){if($("#rt").value)return;const r=await fetch("/file?p=resume%2Fmaster.md");$("#rt").value=r.ok?await r.text():EXAMPLE;pdfLinks((await fetch("/file?p=pdf%2Fmy-resume.pdf")).ok)}
 $("#rm").onclick=async()=>{const text=$("#rt").value;pdfLinks(false);await post("/api/save",{p:"resume/master.md",text});await post("/api/save",{p:"tailored/my-resume.md",text});toast("Building PDF…");
