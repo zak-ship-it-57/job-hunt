@@ -47,6 +47,20 @@ def offline(master, row, text):
         f"The parts of my background closest to your offer:\n\n{bullets}\n\nI would be glad to discuss it with you in an interview.\n\nKind regards,\n\n") + name)
     return "\n".join(out), letter
 
+def call(prompt, key, **extra):
+    """One Claude request; returns the reply's text."""
+    messages = [{"role": "user", "content": prompt}]
+    for _ in range(5):   # a long web search pauses the turn: send it back to continue
+        body = {"model": MODEL, "max_tokens": 16000, "fallbacks": "default", "messages": messages, **extra}
+        req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST", data=json.dumps(body).encode(),
+            headers={"x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01", "content-type": "application/json"})
+        try: res = json.load(urllib.request.urlopen(req, timeout=600))
+        except urllib.error.HTTPError as e: raise RuntimeError(f"Claude API error {e.code}: " + json.loads(e.read() or b"{}").get("error", {}).get("message", "check your key"))
+        if res["stop_reason"] == "refusal": raise RuntimeError("Claude declined this request")
+        if res["stop_reason"] != "pause_turn": return "".join(b["text"] for b in res["content"] if b["type"] == "text")
+        messages = [messages[0], {"role": "assistant", "content": res["content"]}]
+    raise RuntimeError("Claude took too long; try again")
+
 def ai(master, row, text, key):
     prompt = f"""Tailor this resume and write a cover letter for the job offer below.
 Rules: never invent experience, degrees, dates, titles, numbers or skills; only reorder, shorten and rephrase what the resume says. Rewrite the summary for this role, put the most relevant experience bullets and skills first, mirror the offer's keywords only where the resume really has that skill. Write both in the offer's language. Keep exactly the resume's Markdown layout (same first 6 lines, ## sections, ### jobs, dash bullets), 1-2 pages.
@@ -59,12 +73,7 @@ Reply with the tailored resume in Markdown, then a line containing only =====LET
 <offer title="{row['title']}" company="{row['company']}">
 {text}
 </offer>"""
-    req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST",
-        data=json.dumps({"model": MODEL, "max_tokens": 6000, "messages": [{"role": "user", "content": prompt}]}).encode(),
-        headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
-    try: reply = json.load(urllib.request.urlopen(req, timeout=180))["content"][0]["text"]
-    except urllib.error.HTTPError as e: raise RuntimeError(f"Claude API error {e.code}: " + json.loads(e.read() or b"{}").get("error", {}).get("message", "check your key"))
-    cv, _, letter = reply.partition("=====LETTER=====")
+    cv, _, letter = call(prompt, key).partition("=====LETTER=====")
     if not letter.strip(): raise RuntimeError("Claude's answer had no letter; try again")
     return cv.strip() + "\n", letter.strip() + "\n"
 

@@ -1,7 +1,7 @@
 """Local interface for the job hunt: jobs, statuses, notes, follow-ups, documents, study progress, rebuild.
 Usage: python app.py   (or double-click start.bat) -> opens http://127.0.0.1:8765
 Runs only on this PC; nothing is sent anywhere."""
-import concours, lf, tailor, csv, threading, datetime, email.utils, html, json, os, pathlib, re, subprocess, sys, time, unicodedata, urllib.request, webbrowser
+import concours, lf, refresh, tailor, csv, threading, datetime, email.utils, html, json, os, pathlib, re, subprocess, sys, time, unicodedata, urllib.request, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote_plus
@@ -59,6 +59,23 @@ def tailor_job(url):
     write_rows(rows)
     return msg + "\n" + run("track.py")
 
+def refresh_jobs(search):
+    rows = read_rows()
+    closed, listed, unread = refresh.check(rows)
+    msg = f"Checked your offers to review: {closed} closed, {listed} with no sign of closing, {unread} could not be checked."
+    key = tailor.settings().get("key")
+    if search and key:
+        read = lambda p: (ROOT / p).read_text(encoding="utf-8") if (ROOT / p).exists() else ""
+        if not read("resume/master.md"): msg += " To search for new offers, write your resume in the My resume tab first."
+        else:
+            try:
+                new = refresh.search(rows, read("resume/master.md"), read("profile.md"), key)
+                rows += [{c: r.get(c, "") for c in header()} for r in new]
+                msg += f" Claude found {len(new)} new offers. Open each one to confirm it before you apply."
+            except Exception as e: msg += f" Search failed: {e}"
+    if rows: write_rows(rows); run("track.py")
+    return msg
+
 def add(d):
     rows = read_rows()
     if any(r["url"] == d["url"].strip() for r in rows): return "This offer is already in the list."
@@ -71,10 +88,24 @@ def add(d):
 # --- Find jobs: the public search feeds of two Moroccan job boards ---
 BOARDS = {"Dreamjob": "https://www.dreamjob.ma/?s={}&feed=rss2", "iJob": "https://ijob.ma/?s={}&feed=rss2"}
 
+def rekrute(q):
+    """Rekrute has no feed: read its search result page."""
+    url = "https://www.rekrute.com/offres.html?s=1&p=1&o=1&keyword=" + quote_plus(q)
+    page = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=15).read().decode("utf-8", "replace")
+    out = []
+    for part in re.split(r"class=['\"]titreJob['\"]", page)[1:]:
+        m = re.match(r"\s*href=['\"](/offre-emploi-[^'\"?]+)[^>]*>(.*?)</a>", part, re.S)
+        if not m: continue
+        d = re.search(r"Publication : du\s*<span>\s*(\d\d)/(\d\d)/(\d{4})", part)
+        title = re.sub(r"\s+", " ", html.unescape(m[2])).strip()
+        out.append({"title": title, "link": "https://www.rekrute.com" + m[1], "date": f"{d[3]}-{d[2]}-{d[1]}" if d else "", "cats": ""})
+    return out
+
 def find(q, city):
     out, failed = [], []
-    for name, url in BOARDS.items():
-        try: out += [{**i, "source": name} for i in concours.read_feed(url.format(quote_plus(q)))]
+    readers = {n: (lambda u=u: concours.read_feed(u.format(quote_plus(q)))) for n, u in BOARDS.items()}
+    for name, read in {**readers, "Rekrute": lambda: rekrute(q)}.items():
+        try: out += [{**i, "source": name} for i in read()]
         except Exception: failed.append(name)
     out = [i for i in out if norm(city) in norm(i["title"] + " " + i["cats"])]
     return {"items": sorted(out, key=lambda i: i["date"], reverse=True), "failed": failed}
@@ -228,6 +259,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or "{}")
         if self.path == "/api/set": return self.send({"out": set_field(d["url"], d["field"], d["value"])})
+        if self.path == "/api/refresh": return self.send({"out": refresh_jobs(d.get("search"))})
         if self.path == "/api/tailor": return self.send({"out": tailor_job(d["url"])})
         if self.path == "/api/key": tailor.set_key(d["key"]); return self.send({"on": tailor.has_key()})
         if self.path == "/api/prep": return self.send({"p": prep(d)})
@@ -311,15 +343,18 @@ pre#log{white-space:pre-wrap;background:var(--card);border:1px solid var(--line)
   <label>Contract<input name=contract placeholder=CDI></label><label>Fit /100 (optional)<input name=score type=number min=0 max=100></label><label>Posted<input name=posted type=date></label>
   <label class=w>Keywords from the posting (separate with ;)<input name=keywords placeholder="analyse financière; risque crédit; PME"></label>
   <label>Closes<input name=deadline type=date></label><label class=w>Notes<input name=notes></label><div class=w><button class=b>Add</button> <span class=m>Write your resume in the My resume tab.</span></div>
- </form></details></div>
+ </form></details>
+ <button class="b g" id=rf title="Closes offers that have ended">Refresh my offers</button>
+ <label class=m id=rfl hidden><input type=checkbox id=rfs> also search for new ones with Claude (uses your API key, billed)</label></div>
+ <p class=m id=rfo></p>
  <div id=list></div></section>
 <section id=find hidden>
  <form class=bar id=ff><input id=fq placeholder="Job title, e.g. comptable" required><input id=fc placeholder="City (optional)"><button class=b>Search</button></form>
- <p class=m>Searches Dreamjob and iJob (Morocco). For other sites or countries, open the same search here:</p><div class=links id=fx></div><div class=bar id=fb hidden><select id=fs><option value="">All sites<option>Dreamjob<option>iJob</select><select id=fa><option value=0>Any date<option value=7>Last 7 days<option value=30>Last 30 days</select></div><div id=fl style=margin-top:12px></div></section>
+ <p class=m>Searches Dreamjob, iJob and Rekrute (Morocco). For other sites or countries, open the same search here:</p><div class=links id=fx></div><div class=bar id=fb hidden><select id=fs><option value="">All sites<option>Dreamjob<option>iJob<option>Rekrute</select><select id=fa><option value=0>Any date<option value=7>Last 7 days<option value=30>Last 30 days</select></div><div id=fl style=margin-top:12px></div></section>
 <section id=resume hidden>
  <div class=bar><button class=b id=rm>Save + make PDF</button><a class="b g" id=rp target=_blank href="/file?p=pdf/my-resume.pdf" hidden>Open designed PDF</a><a class="b g" id=ra target=_blank href="/file?p=pdf/ats/my-resume.pdf" hidden>Open plain PDF (job sites)</a></div>
  <p class=m>Replace the example with your own details. Keep the first 6 lines in the same places, start each section with ##, each job with ### and each bullet with a dash. A photo saved as resume/photo.jpg is added to the designed PDF.</p>
- <details class=m style="margin-bottom:10px"><summary id=aiS>Better tailoring with Claude (optional)</summary><p>Without a key, "Tailor resume" on a job reorders your resume by the offer's keywords and fills a letter template, offline. With a Claude API key (console.anthropic.com), Claude rewrites both for each offer; your resume and the offer text are then sent to Anthropic, and each document costs a few cents. The key stays in settings.json on this PC.</p><form id=kf class=bar><input id=kk type=password placeholder="sk-ant-…" autocomplete=off><button class=b>Save key</button></form></details>
+ <details class=m style="margin-bottom:10px"><summary id=aiS>Claude API key (optional)</summary><p>Without a key, "Tailor resume" on a job reorders your resume by the offer's keywords and fills a letter template, offline. With a Claude API key (console.anthropic.com), Claude rewrites both for each offer; your resume and the offer text are then sent to Anthropic. It also lets "Refresh my offers" search the web and score new offers: your resume without name and contact lines, profile.md and your offer links are sent. Anthropic bills each use to your API account. The key stays in settings.json on this PC.</p><form id=kf class=bar><input id=kk type=password placeholder="sk-ant-…" autocomplete=off><button class=b>Save key</button></form></details>
  <textarea id=rt style="width:100%;height:65vh;font:13px/1.5 Consolas,monospace;padding:12px" spellcheck=false></textarea></section>
 <section id=study hidden></section><section id=docs hidden></section><section id=news hidden></section><pre id=log hidden></pre></main><div id=toast></div>
 <script>
@@ -614,7 +649,8 @@ const findList=()=>{const age=+$("#fa").value,src=$("#fs").value,urls=new Set(J.
 $("#fb").onchange=findList;
 $("#fl").onclick=async e=>{const n=e.target.dataset.add;if(n==null)return;const i=FR[n];toast((await post("/api/add",{title:i.title,url:i.link,company:"",posted:i.date})).out.split("\n")[0]);await load();findList()};
 const EXAMPLE="# Your Name\n\n**Job title you want**\n\nyou@example.com · +212 600 000000\nCity, Country · linkedin.com/in/you\n\n## Profil\nTwo lines about you.\n\n## Expérience professionnelle\n\n### Job title — Company\n*Jan 2024 – today*\n- What you did\n\n## Formation\n- **Degree** — School (2023)\n\n## Compétences\n- Excel\n\n## Langues\nArabic · French · English\n";
-const aiState=async()=>{$("#aiS").textContent="Better tailoring with Claude (optional): "+((await (await fetch("/api/ai")).json()).on?"on":"off")};aiState();
+const aiState=async()=>{const on=(await (await fetch("/api/ai")).json()).on;$("#aiS").textContent="Claude API key, for better tailoring and job search (optional): "+(on?"on":"off");$("#rfl").hidden=!on;if(!on)$("#rfs").checked=false};aiState();
+$("#rf").onclick=async()=>{$("#rf").disabled=true;$("#rfo").textContent="Refreshing… this can take a few minutes.";try{$("#rfo").textContent=(await post("/api/refresh",{search:$("#rfs").checked})).out;await load()}catch{$("#rfo").textContent="Refresh did not finish. Check that the app is still running."}$("#rf").disabled=false};
 $("#kf").onsubmit=async e=>{e.preventDefault();await post("/api/key",{key:$("#kk").value});$("#kk").value="";aiState();toast("Saved")};
 const pdfLinks=on=>{$("#rp").hidden=$("#ra").hidden=!on};
 async function resumeView(){if($("#rt").value)return;const r=await fetch("/file?p=resume%2Fmaster.md");$("#rt").value=r.ok?await r.text():EXAMPLE;pdfLinks((await fetch("/file?p=pdf%2Fmy-resume.pdf")).ok)}
